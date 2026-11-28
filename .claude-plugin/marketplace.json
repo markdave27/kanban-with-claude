@@ -1,0 +1,12 @@
+{
+  "name": "kanban-with-claude",
+  "owner": { "name": "Mark Dave Alonzo" },
+  "description": "Kanban with Claude: per-project kanban boards that Claude keeps in sync.",
+  "plugins": [
+    {
+      "name": "kanban-with-claude",
+      "source": "./",
+      "description": "A per-project kanban board as a claude.ai artifact. Claude seeds it with real tasks and keeps it in sync at every session handover."
+    }
+  ]
+}
