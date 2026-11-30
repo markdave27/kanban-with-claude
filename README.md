@@ -16,6 +16,68 @@ In Claude Code:
 Then, in any project, ask Claude for "a kanban board for this project" or run
 `/kanban-with-claude:kanban-with-claude`.
 
+You can also add a word after the command:
+
+```
+/kanban-with-claude:kanban-with-claude add Fix the login button
+/kanban-with-claude:kanban-with-claude sync
+/kanban-with-claude:kanban-with-claude open
+```
+
+## Cards
+
+Every card is a user story: Title, As a, I want to, So that. Three more fields are optional:
+The Guardrails (what must not be touched or exposed), Done If (the checks that mean the task is
+finished) and URL. Only the title is required.
+
+**Generate Prompt** in the task window turns a card into a prompt you can paste into any AI
+tool. It needs Title, As a, I want to, So that, The Guardrails and Done If, and tells you which
+ones are still empty. Copy puts the prompt on your clipboard.
+
+## Works best with Nate Herk's session handoff
+
+The board gets synced at the end of each session. That fits well with the session handoff in
+Nate Herk's [Cache Keeper](https://github.com/nateherkai/claude-code-mods) mod, which writes a
+summary of the session so a fresh chat can carry on.
+
+Install it:
+
+```
+/plugin marketplace add nateherkai/claude-code-mods
+/plugin install cache-keeper@nateherk-mods
+```
+
+Then open a new chat, since mods load when a chat starts. Cache Keeper needs Claude Code 2.1.287
+or later and mods turned on for your account. Anthropic is turning mods on gradually; run
+`claude plugin test` in a terminal to check ("no hooks module to load" means they're on).
+
+At the end of a session:
+
+1. Type "session handoff".
+2. Claude writes the handoff summary and syncs the board. The summary includes a QA board section
+   listing the cards you need to move.
+3. Copy the whole summary.
+4. Type `/clear`.
+5. Paste the summary as your first message.
+6. Claude picks up where the last session stopped and checks the board again.
+
+With Cache Keeper, the handoff button or `/handoff` writes the summary, clears the chat and pastes
+the summary in for you.
+
+## Nice to have: Nate's Token Dashboard
+
+[Token Dashboard](https://github.com/nateherkai/token-dashboard) reads the session files Claude
+Code saves on your computer and shows where your tokens go: cost per prompt, the tools and files
+that use the most, and how projects compare. It runs locally and needs Python 3.8 or newer.
+
+```
+git clone https://github.com/nateherkai/token-dashboard.git
+cd token-dashboard
+python3 cli.py dashboard
+```
+
+On Windows, use `py -3` instead of `python3`. It opens at http://127.0.0.1:8080.
+
 ## Get updates
 
 ```
