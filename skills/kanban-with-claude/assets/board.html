@@ -1,5 +1,5 @@
 <title>{{BOARD_TITLE}}</title>
-<meta name="kanban-with-claude" content="template-version=2">
+<meta name="kanban-with-claude" content="template-version=4">
 <meta name="claude:viewport-fit-sides" content="cover">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Instrument+Sans:wght@400;500;600;700&family=JetBrains+Mono:wght@500;600&display=swap">
@@ -231,6 +231,11 @@ dialog::backdrop { background: rgba(10, 16, 22, .45); }
 .dlg-foot .grow { flex: 1; }
 .confirm-del { display: inline-flex; align-items: center; gap: 8px; font-size: 13px; color: var(--s-cancelled); }
 .err { color: var(--s-cancelled); font-size: 12.5px; }
+.field.missing input, .field.missing textarea { border-color: var(--s-cancelled); box-shadow: 0 0 0 1px var(--s-cancelled); }
+.prompt-note { border: 1px solid var(--s-cancelled); border-radius: 8px; padding: 9px 11px; font-size: 12.5px; line-height: 1.5; }
+.prompt-note b { color: var(--s-cancelled); }
+.prompt-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.prompt-box textarea { min-height: 220px; background: var(--lane); font-family: var(--font-mono); font-size: 12px; }
 
 .toast {
   position: fixed; left: 50%; bottom: calc(18px + env(safe-area-inset-bottom, 0px)); transform: translateX(-50%);
@@ -287,6 +292,18 @@ dialog::backdrop { background: rgba(10, 16, 22, .45); }
         <label for="fSoThat">So that</label>
         <textarea id="fSoThat" class="short" maxlength="5000" placeholder="Benefit/value - Explains the outcome or reason behind the action, helping the team find the best solution."></textarea>
       </div>
+      <div class="field">
+        <label for="fGuardrails">The Guardrails</label>
+        <textarea id="fGuardrails" class="short" maxlength="5000" placeholder="- Something that should not be touch or exposed, because...&#10;- A limit that really matters, because..."></textarea>
+      </div>
+      <div class="field">
+        <label for="fDoneIf">Done If</label>
+        <textarea id="fDoneIf" maxlength="5000" placeholder="- Check one&#10;- Check two&#10;- Check three&#10;Do not stop untile every check passed"></textarea>
+      </div>
+      <div class="field">
+        <label for="fUrl">URL</label>
+        <input id="fUrl" type="text" inputmode="url" maxlength="2000" autocomplete="off" spellcheck="false" placeholder="The link where the feature will be applied or where the issue has been found">
+      </div>
       <div class="row2">
         <div class="field">
           <label for="fStatus">Column</label>
@@ -303,10 +320,19 @@ dialog::backdrop { background: rgba(10, 16, 22, .45); }
           </select>
         </div>
       </div>
+      <div class="prompt-note" id="promptNote" role="alert" hidden></div>
+      <div class="field prompt-box" id="promptBox" hidden>
+        <div class="prompt-head">
+          <label for="fPrompt">Generated prompt</label>
+          <button class="btn" type="button" id="copyPromptBtn">Copy</button>
+        </div>
+        <textarea id="fPrompt" readonly spellcheck="false"></textarea>
+      </div>
       <div id="dlgHistory"></div>
       <div class="err" id="dlgErr" hidden></div>
     </div>
     <div class="dlg-foot">
+      <button class="btn" type="button" id="genPromptBtn">Generate Prompt</button>
       <span id="delZone"><button class="btn danger ghost" type="button" id="delBtn">Delete</button></span>
       <span class="grow"></span>
       <button class="btn" type="button" id="cancelBtn">Cancel</button>
@@ -621,12 +647,16 @@ dialog::backdrop { background: rgba(10, 16, 22, .45); }
     $("fAsA").value = t ? t.asA || "" : "";
     $("fDesc").value = t ? t.description || "" : "";
     $("fSoThat").value = t ? t.soThat || "" : "";
+    $("fGuardrails").value = t ? t.guardrails || "" : "";
+    $("fDoneIf").value = t ? t.doneIf || "" : "";
+    $("fUrl").value = t ? t.url || "" : "";
     $("fStatus").value = t ? t.status : (status || "backlog");
     $("fPrio").value = t ? t.priority || "" : "";
     $("dlgErr").hidden = true;
-    for (const f of ["fTitle", "fAsA", "fDesc", "fSoThat", "fStatus", "fPrio"]) $(f).disabled = !canWrite;
+    for (const f of ["fTitle", "fAsA", "fDesc", "fSoThat", "fGuardrails", "fDoneIf", "fUrl", "fStatus", "fPrio"]) $(f).disabled = !canWrite;
     $("saveBtn").hidden = !canWrite;
     resetDel(); $("delZone").hidden = !t || !canWrite;
+    resetPrompt();
     renderDlgSync(t);
     renderHistory(t);
     try { dlg.showModal(); } catch (e) { dlg.setAttribute("open", ""); }
@@ -692,18 +722,119 @@ dialog::backdrop { background: rgba(10, 16, 22, .45); }
       tasks.delete(t.id); render(); dlg.close(); toast(`Deleted ${refLabel(t)}`);
     } catch (e) { $("dlgErr").textContent = "Couldn't delete. Try again."; $("dlgErr").hidden = false; }
   }
+  // ---------- prompt generator ----------
+  // Fields the prompt needs, in form order. URL is optional and added when present.
+  const PROMPT_FIELDS = [
+    ["fTitle", "Title"], ["fAsA", "As a"], ["fDesc", "I want to"],
+    ["fSoThat", "So that"], ["fGuardrails", "The Guardrails"], ["fDoneIf", "Done If"]
+  ];
+  let promptShown = false;
+  function resetPrompt() {
+    promptShown = false;
+    $("promptBox").hidden = true; $("fPrompt").value = "";
+    $("promptNote").hidden = true;
+    for (const [id] of PROMPT_FIELDS) $(id).closest(".field").classList.remove("missing");
+  }
+  // Each non-empty line becomes one list item, whatever bullet the user typed.
+  // A "Do not stop until every check passes" line (from the Done If hint) is an instruction, not a
+  // check; the "How to work" section already says it, so it's dropped from the list.
+  function listLines(text, mark, dropStopLine) {
+    return text.split(/\r?\n/).map(l => l.trim().replace(/^([-*•]|\d+[.)]|\[[ xX]?\])\s*/, "").trim())
+      .filter(l => l && !(dropStopLine && /^(do not|don't|dont) stop\b/i.test(l)))
+      .map(l => `${mark} ${l}`).join("\n");
+  }
+  function buildPrompt() {
+    const v = id => $(id).value.trim();
+    const t = editing && editing.id ? tasks.get(editing.id) : null;
+    const url = v("fUrl");
+    return [
+      "You are helping me complete the task below. Read all of it before you start.",
+      "",
+      `## Task${t ? ` (${refLabel(t)})` : ""}`, v("fTitle"),
+      "",
+      "## User story",
+      `- As a: ${v("fAsA")}`,
+      `- I want to: ${v("fDesc")}`,
+      `- So that: ${v("fSoThat")}`,
+      ...(url ? ["", "## Where", `${url} (where the feature will be applied or where the issue was found)`] : []),
+      "",
+      "## Guardrails (never break these)",
+      listLines(v("fGuardrails"), "-"),
+      "",
+      "## Done if (every check must pass)",
+      listLines(v("fDoneIf"), "- [ ]", true),
+      "",
+      "## How to work",
+      "1. If anything is unclear, or a guardrail would block the task, ask me before changing anything.",
+      "2. Respect every guardrail. If one stops you, stop and tell me which one and why.",
+      "3. Keep working until every check under \"Done if\" passes. Verify each one; don't assume it passes.",
+      "4. Finish with a short report: what you changed, and each check marked pass or fail with how you verified it."
+    ].join("\n");
+  }
+  function generatePrompt(quiet) {
+    const missing = [];
+    for (const [id, name] of PROMPT_FIELDS) {
+      const empty = id === "fDoneIf" ? !listLines($(id).value, "-", true) : !$(id).value.trim();
+      $(id).closest(".field").classList.toggle("missing", empty && !quiet);
+      if (empty) missing.push([id, name]);
+    }
+    if (missing.length) {
+      $("fPrompt").value = ""; $("promptBox").hidden = true; promptShown = false;
+      if (!quiet) {
+        const note = $("promptNote");
+        note.replaceChildren(el("b", { text: "Fill these out before generating a prompt: " }),
+          missing.map(m => m[1]).join(", ") + ".");
+        note.hidden = false;
+        $(missing[0][0]).focus();
+      }
+      return;
+    }
+    $("promptNote").hidden = true;
+    $("fPrompt").value = buildPrompt();
+    $("promptBox").hidden = false; promptShown = true;
+    if (!quiet) $("promptBox").scrollIntoView({ block: "nearest", behavior: "smooth" });
+  }
+  async function copyPrompt() {
+    const text = $("fPrompt").value;
+    if (!text) return;
+    let ok = false;
+    try { await navigator.clipboard.writeText(text); ok = true; }
+    catch (e) {
+      const ta = $("fPrompt"); ta.focus(); ta.select();
+      try { ok = document.execCommand("copy"); } catch (e2) { ok = false; }
+    }
+    const btn = $("copyPromptBtn");
+    btn.textContent = ok ? "Copied" : "Select and copy";
+    setTimeout(() => { btn.textContent = "Copy"; }, 1600);
+    toast(ok ? "Prompt copied" : "Couldn't copy. The prompt is selected; press Ctrl+C.");
+  }
+  $("genPromptBtn").addEventListener("click", () => generatePrompt(false));
+  $("copyPromptBtn").addEventListener("click", copyPrompt);
+  // Keep the prompt current while the user edits, and clear the warning once a field is filled.
+  for (const id of ["fTitle", "fAsA", "fDesc", "fSoThat", "fGuardrails", "fDoneIf", "fUrl"]) {
+    $(id).addEventListener("input", () => {
+      const f = $(id).closest(".field");
+      if (f.classList.contains("missing") && $(id).value.trim()) f.classList.remove("missing");
+      if (promptShown) generatePrompt(true);
+      else if (!$("promptNote").hidden && !document.querySelector("#dlg .field.missing")) $("promptNote").hidden = true;
+    });
+  }
+
   $("cancelBtn").addEventListener("click", () => dlg.close());
   $("dlgForm").addEventListener("submit", async e => {
     e.preventDefault();
     if (!canWrite) return;
     const title = $("fTitle").value.trim();
     if (!title) { $("dlgErr").textContent = "Give the task a title."; $("dlgErr").hidden = false; return; }
-    const patch = { title, asA: $("fAsA").value.trim(), description: $("fDesc").value.replace(/\s+$/, ""), soThat: $("fSoThat").value.replace(/\s+$/, ""), status: $("fStatus").value, priority: $("fPrio").value || null };
+    const patch = { title, asA: $("fAsA").value.trim(), description: $("fDesc").value.replace(/\s+$/, ""), soThat: $("fSoThat").value.replace(/\s+$/, ""),
+      guardrails: $("fGuardrails").value.replace(/\s+$/, ""), doneIf: $("fDoneIf").value.replace(/\s+$/, ""), url: $("fUrl").value.trim(),
+      status: $("fStatus").value, priority: $("fPrio").value || null };
     let next, prev = null;
     if (editing.id) {
       prev = tasks.get(editing.id);
       if (!prev) { dlg.close(); return; }
-      const changed = prev.title !== patch.title || (prev.asA || "") !== patch.asA || (prev.description || "") !== patch.description || (prev.soThat || "") !== patch.soThat || prev.status !== patch.status || (prev.priority || null) !== patch.priority;
+      const TEXT = ["asA", "description", "soThat", "guardrails", "doneIf", "url"];
+      const changed = prev.title !== patch.title || TEXT.some(k => (prev[k] || "") !== patch[k]) || prev.status !== patch.status || (prev.priority || null) !== patch.priority;
       if (!changed) { dlg.close(); return; }
       if (patch.status !== prev.status) patch.order = orderAt(patch.status, laneTasks(patch.status).length, prev.id);
       next = withChange(prev, patch);

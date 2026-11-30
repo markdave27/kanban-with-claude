@@ -22,7 +22,7 @@ Files in this skill (paths relative to this SKILL.md):
 - `references/data-model.md`: task fields, sync states and how to write each case. Read it before any write.
 
 The board registry lives outside the skill, at `~/.claude/kanban-with-claude/boards.json` (on Windows,
-`%USERPROFILE%\.claude\kanban-with-claudeoards.json`). It lists every board this user has made
+`%USERPROFILE%\.claude\kanban-with-claude\boards.json`). It lists every board this user has made
 (project, path, URL, prefix, template version). It stays out of the skill folder because the skill is
 shared as a plugin and updates replace that folder. Create the file as `[]` if it doesn't exist.
 
@@ -133,7 +133,8 @@ Claude's check, and they won't be flagged.
 
 Create one card from the user's text, written as a user story: a short `title`, `asA` (a
 specific role, not "user"), `description` (shown as "I want to": the goal, not the
-implementation) and `soThat` (the benefit). If the text doesn't make the role or the benefit
+implementation) and `soThat` (the benefit). Add `guardrails`, `doneIf` and `url` when the user
+gave them or the context makes them clear. If the text doesn't make the role or the benefit
 clear, infer them from the project and say what you assumed. Cards added during Create or
 Sync follow the same format. Default to Backlog, or To do if they gave a priority.
 Use the next `ref`, `lastEditBy: "claude"`, and `syncedAt = updatedAt = now`.
@@ -179,8 +180,12 @@ Keep the page's behaviour as it is unless the user asks for a change:
 - The To do column sorts by priority, and clicking a card's priority tag cycles it.
 - Deleting asks for confirmation inside the page, because `confirm()` is blocked in artifacts.
 - "Only not in sync" is a per-viewer filter kept in localStorage.
-- Cards are user stories: Title, As a, I want to, So that, then Column and Priority. The card
-  shows "As a <role>" above the goal.
+- Cards are user stories: Title, As a, I want to, So that, The Guardrails, Done If, URL, then
+  Column and Priority. Only Title is required. The card shows "As a <role>" above the goal.
+- "Generate Prompt" (left of the dialog's buttons) merges the card into an AI prompt in a
+  read-only box with a Copy button. It needs Title, As a, I want to, So that, The Guardrails and
+  Done If, and names whichever are empty instead. URL is added when present. The prompt is not
+  saved to the database and updates as the fields change.
 
 ## Changelog
 
@@ -192,10 +197,18 @@ Keep the page's behaviour as it is unless the user asks for a change:
   - `.claude/kanban.json` in each project is the canonical board link.
   - Boards are never deleted or replaced.
   - Offer a "QA board" launcher button that reads the link at click time. Vendo Control has the first one.
-- v2.1 (2026-11-28): Shared as a Claude Code plugin. Skill-only change; the template is unchanged.
-  - The registry moved to `~/.claude/kanban-with-claude/boards.json`, so updates don't wipe it.
-  - Skill edits happen only in the maintainer's repo.
 - v2 (2026-11-22): User story cards. Template version 2.
   - New fields `asA` ("As a", a text field) and `soThat` ("So that", a text area), each with a guiding placeholder.
   - `description` is now labelled "I want to". The stored field keeps its name, so existing cards keep their text.
   - Columns, priority, drag and drop and sync behaviour are unchanged. No data migration is needed.
+- v2.1 (2026-11-28): Shared as a Claude Code plugin. Skill-only change; the template is unchanged.
+  - The registry moved to `~/.claude/kanban-with-claude/boards.json`, so updates don't wipe it.
+  - Skill edits happen only in the maintainer's repo.
+- v3 (2026-12-01): Guardrails, done checks and a link. Template version 3.
+  - New optional fields after "So that": `guardrails` ("The Guardrails"), `doneIf` ("Done If") and `url` ("URL"), each with a guiding placeholder.
+  - Only the title is required. Claude respects a card's guardrails and moves it to Done only when every Done If check has passed.
+  - Columns, priority, drag and drop and sync behaviour are unchanged. No data migration is needed; older cards simply have the fields empty.
+- v4 (2026-12-01): Generate Prompt. Template version 4.
+  - A "Generate Prompt" button on the left of the task dialog's button row turns the card into a structured prompt for any AI tool: task, user story, link, guardrails, a Done If checklist and how to work.
+  - The prompt appears in a read-only box with a Copy button. If a needed field is empty, the dialog says which ones and highlights them.
+  - Nothing new is stored. No data migration is needed.

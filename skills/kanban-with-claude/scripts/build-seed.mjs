@@ -5,7 +5,9 @@
 //
 // tasks.json is an array of:
 //   { "id": "kebab-id", "title": "...", "asA": "account admin", "description": "<I want to: the goal>",
-//     "soThat": "<the benefit>", "status": "todo", "priority": "high" | null }
+//     "soThat": "<the benefit>", "guardrails": "- <limit>, because ...", "doneIf": "- <check>",
+//     "url": "<link>", "status": "todo", "priority": "high" | null }
+// Only title is required; guardrails, doneIf and url are optional (template v3).
 // Cards are user stories: asA (who), description (shown as "I want to"), soThat (why).
 // status: backlog | todo | ongoing | on_hold | pending | done | cancelled
 //
@@ -42,7 +44,7 @@ for (const t of tasks) {
   if (t.priority != null && !PRIOS.includes(t.priority)) throw new Error(`Bad priority for ${t.id}: ${t.priority}`);
   order[t.status] = (order[t.status] || 0) + 1000;
   const doc = {
-    ref: ref++, title: t.title, asA: t.asA || "", description: t.description || "", soThat: t.soThat || "", status: t.status, priority: t.priority ?? null,
+    ref: ref++, title: t.title, asA: t.asA || "", description: t.description || "", soThat: t.soThat || "", guardrails: t.guardrails || "", doneIf: t.doneIf || "", url: t.url || "", status: t.status, priority: t.priority ?? null,
     order: order[t.status], createdAt: now, updatedAt: now, lastEditBy: "claude", syncedAt: now, drift: null,
     history: [{ at: now, from: null, to: t.status, by: "claude" }],
   };
