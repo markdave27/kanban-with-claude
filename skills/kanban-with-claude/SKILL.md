@@ -173,6 +173,12 @@ like a new column, field or filter, or different sync behaviour:
 3. Add a line to the changelog below.
 4. Offer to upgrade the boards listed in the registry.
 
+**Releasing to plugin users.** Installed copies update only when `version` in
+`.claude-plugin/plugin.json` goes up, so pushing to main on its own releases nothing. When a change
+is ready for users, bump it in the same commit (semver: patch for fixes and wording, minor for new
+features or template versions, major for changes that break existing boards or the data model).
+Ask the maintainer before bumping, and never bump for work in progress.
+
 Keep column ids stable: renaming one strands the cards whose `status` uses the old id.
 
 Keep the page's behaviour as it is unless the user asks for a change:
@@ -212,3 +218,5 @@ Keep the page's behaviour as it is unless the user asks for a change:
   - A "Generate Prompt" button on the left of the task dialog's button row turns the card into a structured prompt for any AI tool: task, user story, link, guardrails, a Done If checklist and how to work.
   - The prompt appears in a read-only box with a Copy button. If a needed field is empty, the dialog says which ones and highlights them.
   - Nothing new is stored. No data migration is needed.
+- Plugin 1.0.0 (2026-12-01): Deliberate releases. Skill-only change; the template is unchanged.
+  - `plugin.json` now has a `version`. Users get an update only when it is bumped, not on every push.

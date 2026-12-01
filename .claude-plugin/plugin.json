@@ -1,5 +1,6 @@
 {
   "name": "kanban-with-claude",
+  "version": "1.0.0",
   "description": "A per-project kanban board as a claude.ai artifact. Claude seeds it with real tasks and keeps it in sync at every session handover.",
   "author": { "name": "Mark Dave Alonzo" },
   "repository": "https://github.com/markdave27/kanban-with-claude",

@@ -88,6 +88,9 @@ To update automatically, open `/plugin`, go to **Marketplaces**, select `kanban-
 turn on auto-update. Your boards and their tasks aren't touched by an update. Claude offers to
 upgrade existing boards when the board template changes.
 
+A new release arrives only when the plugin's version number goes up (it starts at 1.0.0), so you
+won't receive unfinished work.
+
 ## Where things live
 
 - `.claude/kanban.json` in each project: that project's board link. Commit it.
