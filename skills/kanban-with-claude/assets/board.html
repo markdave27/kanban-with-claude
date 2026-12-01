@@ -1,5 +1,5 @@
 <title>{{BOARD_TITLE}}</title>
-<meta name="kanban-with-claude" content="template-version=4">
+<meta name="kanban-with-claude" content="template-version=5">
 <meta name="claude:viewport-fit-sides" content="cover">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Instrument+Sans:wght@400;500;600;700&family=JetBrains+Mono:wght@500;600&display=swap">
@@ -236,6 +236,32 @@ dialog::backdrop { background: rgba(10, 16, 22, .45); }
 .prompt-note b { color: var(--s-cancelled); }
 .prompt-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .prompt-box textarea { min-height: 220px; background: var(--lane); font-family: var(--font-mono); font-size: 12px; }
+.prompt-note.soft { border-color: var(--line); color: var(--muted); }
+
+/* drafts and discard confirmation */
+.draft-box { background: var(--accent-soft); color: var(--fg); border-radius: 8px; padding: 10px 12px; font-size: 13px; display: flex; flex-direction: column; gap: 8px; }
+.draft-box .acts { display: flex; gap: 8px; flex-wrap: wrap; }
+.draft-box .warn { color: var(--warn-fg); font-weight: 600; }
+.confirm-close { display: inline-flex; align-items: center; gap: 8px; font-size: 13px; font-weight: 600; flex-wrap: wrap; }
+
+/* images */
+.img-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.img-drop { border: 1px dashed var(--line); border-radius: 8px; padding: 8px; display: flex; flex-direction: column; gap: 8px; }
+.img-drop.over { border-color: var(--accent); background: var(--accent-soft); }
+.img-hint { font-size: 12px; color: var(--muted); }
+.img-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(118px, 1fr)); gap: 8px; }
+.img-tile { border: 1px solid var(--line); border-radius: 8px; overflow: hidden; background: var(--bg); display: flex; flex-direction: column; }
+.img-thumb { display: block; width: 100%; aspect-ratio: 4 / 3; border: 0; padding: 0; background: var(--lane); cursor: zoom-in; position: relative; }
+.img-thumb img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.img-thumb .busy { position: absolute; inset: 0; display: grid; place-items: center; font-size: 12px; color: var(--muted); background: var(--lane); }
+.img-meta { padding: 5px 6px 6px; display: flex; flex-direction: column; gap: 4px; }
+.img-tag { font-family: var(--font-mono); font-size: 11.5px; font-weight: 600; color: var(--accent); }
+.img-name { font-size: 11px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.img-acts { display: flex; gap: 4px; flex-wrap: wrap; }
+.img-acts .btn { padding: 3px 7px; font-size: 11.5px; }
+.lightbox { position: fixed; inset: 0; z-index: 70; background: rgba(10, 16, 22, .82); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; padding: 24px; }
+.lightbox img { max-width: 100%; max-height: calc(100% - 60px); object-fit: contain; border-radius: 6px; background: var(--surface); }
+.lightbox .cap { color: #fff; font-size: 13px; display: flex; gap: 10px; align-items: center; flex-wrap: wrap; justify-content: center; }
 
 .toast {
   position: fixed; left: 50%; bottom: calc(18px + env(safe-area-inset-bottom, 0px)); transform: translateX(-50%);
@@ -275,6 +301,7 @@ dialog::backdrop { background: rgba(10, 16, 22, .45); }
       <h3 id="dlgTitle">New task</h3>
     </div>
     <div class="dlg-body">
+      <div id="dlgDraft"></div>
       <div id="dlgSync"></div>
       <div class="field">
         <label for="fTitle">Title</label>
@@ -303,6 +330,17 @@ dialog::backdrop { background: rgba(10, 16, 22, .45); }
       <div class="field">
         <label for="fUrl">URL</label>
         <input id="fUrl" type="text" inputmode="url" maxlength="2000" autocomplete="off" spellcheck="false" placeholder="The link where the feature will be applied or where the issue has been found">
+      </div>
+      <div class="field" id="imgField">
+        <div class="img-head">
+          <label for="imgInput" id="imgLabel">Images</label>
+          <button class="btn" type="button" id="imgAddBtn">Add images</button>
+          <input type="file" id="imgInput" accept="image/png,image/jpeg,image/gif,image/webp" multiple hidden>
+        </div>
+        <div class="img-drop" id="imgDrop">
+          <div class="img-grid" id="imgGrid"></div>
+          <div class="img-hint" id="imgHint">Add, paste or drop screenshots. Mention one anywhere above as [img1].</div>
+        </div>
       </div>
       <div class="row2">
         <div class="field">
@@ -335,10 +373,16 @@ dialog::backdrop { background: rgba(10, 16, 22, .45); }
       <button class="btn" type="button" id="genPromptBtn">Generate Prompt</button>
       <span id="delZone"><button class="btn danger ghost" type="button" id="delBtn">Delete</button></span>
       <span class="grow"></span>
+      <span class="confirm-close" id="confirmClose" role="alert" hidden>
+        Discard changes?
+        <button class="btn danger" type="button" id="discardBtn">Discard</button>
+        <button class="btn" type="button" id="keepEditingBtn">Keep editing</button>
+      </span>
       <button class="btn" type="button" id="cancelBtn">Cancel</button>
       <button class="btn primary" type="submit" id="saveBtn">Save</button>
     </div>
   </form>
+  <div class="lightbox" id="lightbox" hidden></div>
 </dialog>
 
 <div class="toast" id="toast" hidden></div>
@@ -403,6 +447,9 @@ dialog::backdrop { background: rgba(10, 16, 22, .45); }
   let toastTimer;
   function toast(msg) {
     const t = $("toast"); t.textContent = msg; t.hidden = false;
+    // A modal dialog sits in the top layer, above any z-index, so the toast moves inside it while it's open.
+    const host = dlg.open ? dlg : document.body;
+    if (t.parentNode !== host) host.append(t);
     clearTimeout(toastTimer); toastTimer = setTimeout(() => (t.hidden = true), 2600);
   }
   function notice(msg) { const n = $("notice"); n.textContent = msg || ""; n.hidden = !msg; }
@@ -521,6 +568,7 @@ dialog::backdrop { background: rgba(10, 16, 22, .45); }
     if (t.description) li.append(el("div", { class: "card-desc", text: t.description }));
     li.append(el("div", { class: "card-foot" },
       el("span", { text: t.lastEditBy === "claude" ? "by Claude" : "on board" }),
+      Array.isArray(t.images) && t.images.length ? el("span", { text: "· " + t.images.length + (t.images.length === 1 ? " image" : " images") }) : null,
       el("span", { class: "when", title: fmt(t.updatedAt), text: rel(t.updatedAt) })));
     li.addEventListener("keydown", e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); openDialog(t.id); } });
     li.addEventListener("pointerdown", e => startPointer(e, t.id, li));
@@ -656,7 +704,14 @@ dialog::backdrop { background: rgba(10, 16, 22, .45); }
     for (const f of ["fTitle", "fAsA", "fDesc", "fSoThat", "fGuardrails", "fDoneIf", "fUrl", "fStatus", "fPrio"]) $(f).disabled = !canWrite;
     $("saveBtn").hidden = !canWrite;
     resetDel(); $("delZone").hidden = !t || !canWrite;
+    hideConfirmClose(); closeLightbox();
+    formImages = (t && Array.isArray(t.images) ? t.images : []).map(im => ({ ...im }));
+    baseImageIds = new Set(formImages.map(im => im.id));
+    sessionUploads = new Set(); lastTextId = "fDesc";
+    initialState = JSON.stringify(formState());
+    renderImages();
     resetPrompt();
+    renderDraftBanner(t);
     renderDlgSync(t);
     renderHistory(t);
     try { dlg.showModal(); } catch (e) { dlg.setAttribute("open", ""); }
@@ -704,7 +759,7 @@ dialog::backdrop { background: rgba(10, 16, 22, .45); }
       if (!t.drift.suggestStatus || t.drift.suggestStatus === t.status) next.syncedAt = next.updatedAt;
     }
     tasks.set(t.id, next); render();
-    if (await save(next)) { toast(apply ? `Moved ${refLabel(t)} to ${COL[next.status].name}` : "Updated"); dlg.close(); }
+    if (await save(next)) { toast(apply ? `Moved ${refLabel(t)} to ${COL[next.status].name}` : "Updated"); flushDraft(); closeDialog(); }
     else { tasks.set(t.id, t); render(); }
   }
   function resetDel() {
@@ -719,7 +774,11 @@ dialog::backdrop { background: rgba(10, 16, 22, .45); }
     const t = tasks.get(editing.id); if (!t || !db) return;
     try {
       await db.collection("tasks").doc(t.id).delete();
-      tasks.delete(t.id); render(); dlg.close(); toast(`Deleted ${refLabel(t)}`);
+      tasks.delete(t.id); render();
+      // The card is gone, so its images and anything uploaded in this dialog go with it.
+      const ids = new Set([...(Array.isArray(t.images) ? t.images.map(im => im.id) : []), ...sessionUploads, ...formImages.map(im => im.id)]);
+      removeDraft(); closeDialog(); toast(`Deleted ${refLabel(t)}`);
+      dropAssets([...ids]);
     } catch (e) { $("dlgErr").textContent = "Couldn't delete. Try again."; $("dlgErr").hidden = false; }
   }
   // ---------- prompt generator ----------
@@ -732,7 +791,7 @@ dialog::backdrop { background: rgba(10, 16, 22, .45); }
   function resetPrompt() {
     promptShown = false;
     $("promptBox").hidden = true; $("fPrompt").value = "";
-    $("promptNote").hidden = true;
+    $("promptNote").hidden = true; $("promptNote").classList.remove("soft");
     for (const [id] of PROMPT_FIELDS) $(id).closest(".field").classList.remove("missing");
   }
   // Each non-empty line becomes one list item, whatever bullet the user typed.
@@ -747,6 +806,14 @@ dialog::backdrop { background: rgba(10, 16, 22, .45); }
     const v = id => $(id).value.trim();
     const t = editing && editing.id ? tasks.get(editing.id) : null;
     const url = v("fUrl");
+    const imgs = readyImages();
+    const imgSection = imgs.length ? [
+      "",
+      "## Images (I'm attaching these with this prompt, in this order)",
+      ...imgs.map(im => `- [${im.label}] ${im.name || "image"} (board asset ${im.id})`),
+      "Tags like [img1] in the text above refer to these images.",
+      "If you are Claude Code with access to this board, you can fetch an image yourself: Artifact tool, action \"read\", the board URL from .claude/kanban.json, path = the board asset id."
+    ] : [];
     return [
       "You are helping me complete the task below. Read all of it before you start.",
       "",
@@ -757,6 +824,7 @@ dialog::backdrop { background: rgba(10, 16, 22, .45); }
       `- I want to: ${v("fDesc")}`,
       `- So that: ${v("fSoThat")}`,
       ...(url ? ["", "## Where", `${url} (where the feature will be applied or where the issue was found)`] : []),
+      ...imgSection,
       "",
       "## Guardrails (never break these)",
       listLines(v("fGuardrails"), "-"),
@@ -781,7 +849,7 @@ dialog::backdrop { background: rgba(10, 16, 22, .45); }
     if (missing.length) {
       $("fPrompt").value = ""; $("promptBox").hidden = true; promptShown = false;
       if (!quiet) {
-        const note = $("promptNote");
+        const note = $("promptNote"); note.classList.remove("soft");
         note.replaceChildren(el("b", { text: "Fill these out before generating a prompt: " }),
           missing.map(m => m[1]).join(", ") + ".");
         note.hidden = false;
@@ -792,6 +860,15 @@ dialog::backdrop { background: rgba(10, 16, 22, .45); }
     $("promptNote").hidden = true;
     $("fPrompt").value = buildPrompt();
     $("promptBox").hidden = false; promptShown = true;
+    // Not blocking: point out [imgN] mentions with no image behind them.
+    const have = new Set(readyImages().map(im => im.label.toLowerCase()));
+    const unknown = [...new Set(mentionedLabels().filter(l => !have.has(l)))];
+    const note = $("promptNote");
+    note.classList.toggle("soft", unknown.length > 0);
+    if (unknown.length) {
+      note.replaceChildren(el("b", { text: "Heads up: " }), `no image is attached for ${unknown.map(l => "[" + l + "]").join(", ")}.`);
+      note.hidden = false;
+    }
     if (!quiet) $("promptBox").scrollIntoView({ block: "nearest", behavior: "smooth" });
   }
   async function copyPrompt() {
@@ -820,22 +897,321 @@ dialog::backdrop { background: rgba(10, 16, 22, .45); }
     });
   }
 
-  $("cancelBtn").addEventListener("click", () => dlg.close());
+  // ---------- drafts (autosave in this browser) and closing ----------
+  // Every change in the dialog is kept in localStorage, so an accidental close or reload loses nothing.
+  // Closing with unsaved changes asks first. Save works as before and clears the draft.
+  let assets = null;              // the assets capability: null when this viewer can't upload
+  let formImages = [];            // [{id, label, name, type}] plus {busy, preview} while uploading
+  let baseImageIds = new Set();   // images on the saved card when the dialog opened
+  let sessionUploads = new Set(); // assets uploaded (or restored from a draft) in this dialog session
+  let initialState = "";          // the form as opened, to tell whether anything changed
+  let draftPending = null;        // a stored draft the user hasn't restored or discarded yet
+  let draftTimer = null;
+  let lastTextId = "fDesc";
+  const TEXT_IDS = ["fTitle", "fAsA", "fDesc", "fSoThat", "fGuardrails", "fDoneIf"];
+  const FIELD_IDS = { title: "fTitle", asA: "fAsA", description: "fDesc", soThat: "fSoThat", guardrails: "fGuardrails", doneIf: "fDoneIf", url: "fUrl", status: "fStatus", priority: "fPrio" };
+
+  const draftKey = () => `kwc.draft.${REF_PREFIX}.${editing && editing.id ? editing.id : "new"}`;
+  const imgEditable = () => canWrite && !!assets;
+  const readyImages = () => formImages.filter(im => !im.busy && im.id).map(({ id, label, name, type }) => ({ id, label, name, type }));
+  const imagesOf = t => (Array.isArray(t.images) ? t.images.map(({ id, label, name, type }) => ({ id, label, name, type })) : []);
+  const blobSrc = im => im.preview || im.url || "/_blob/" + im.id;
+
+  function formState() {
+    const s = {};
+    for (const [k, id] of Object.entries(FIELD_IDS)) s[k] = $(id).value;
+    s.images = readyImages();
+    return s;
+  }
+  function applyState(s) {
+    for (const [k, id] of Object.entries(FIELD_IDS)) if (typeof s[k] === "string") $(id).value = s[k];
+    formImages = Array.isArray(s.images) ? s.images.map(im => ({ ...im })) : [];
+    renderImages();
+    if (promptShown) generatePrompt(true);
+  }
+  const isDirty = () => formImages.some(im => im.busy) || JSON.stringify(formState()) !== initialState;
+
+  function readDraft() {
+    try { const raw = localStorage.getItem(draftKey()); return raw ? JSON.parse(raw) : null; } catch (e) { return null; }
+  }
+  function removeDraft() {
+    clearTimeout(draftTimer); draftTimer = null;
+    try { localStorage.removeItem(draftKey()); } catch (e) {}
+  }
+  function writeDraft() {
+    draftTimer = null;
+    if (!dlg.open || !canWrite || draftPending) return;
+    if (!isDirty()) { removeDraft(); return; }
+    const t = editing.id ? tasks.get(editing.id) : null;
+    try {
+      localStorage.setItem(draftKey(), JSON.stringify({ state: formState(), baseUpdatedAt: t ? t.updatedAt || null : null, savedAt: nowIso() }));
+    } catch (e) {}
+  }
+  function scheduleDraft() { clearTimeout(draftTimer); draftTimer = setTimeout(writeDraft, 400); }
+  function flushDraft() { if (draftTimer) { clearTimeout(draftTimer); writeDraft(); } }
+  window.addEventListener("pagehide", flushDraft);
+  document.addEventListener("visibilitychange", () => { if (document.hidden) flushDraft(); });
+  $("dlgForm").addEventListener("input", scheduleDraft);
+  $("dlgForm").addEventListener("change", scheduleDraft);
+
+  function renderDraftBanner(t) {
+    const box = $("dlgDraft"); box.replaceChildren(); draftPending = null;
+    if (!canWrite) return;
+    const d = readDraft();
+    if (!d || !d.state) return;
+    if (JSON.stringify(d.state) === initialState) { removeDraft(); return; }
+    draftPending = d;
+    const newer = t && d.baseUpdatedAt && ts(t.updatedAt) > ts(d.baseUpdatedAt);
+    box.append(el("div", { class: "draft-box", role: "status" },
+      el("strong", { text: `Unsaved ${t ? "changes" : "task"} from ${rel(d.savedAt) || "earlier"}` }),
+      el("div", { text: "Restore it, or discard it. New typing isn't autosaved until you choose." }),
+      newer ? el("div", { class: "warn", text: "The card changed after this draft. Restoring replaces those changes when you save." }) : null,
+      el("div", { class: "acts" },
+        el("button", { class: "btn primary", type: "button", text: "Restore", onclick: restoreDraft }),
+        el("button", { class: "btn", type: "button", text: "Discard draft", onclick: discardDraft }))));
+  }
+  function restoreDraft() {
+    const d = draftPending; if (!d) return;
+    draftPending = null; $("dlgDraft").replaceChildren();
+    applyState(d.state);
+    // Images the draft uploaded that the card doesn't hold yet belong to this session now.
+    for (const im of formImages) if (!baseImageIds.has(im.id)) sessionUploads.add(im.id);
+    scheduleDraft();
+  }
+  function discardDraft() {
+    const d = draftPending; if (!d) return;
+    draftPending = null; $("dlgDraft").replaceChildren();
+    const keep = new Set([...baseImageIds, ...formImages.map(im => im.id)]);
+    const stray = (Array.isArray(d.state.images) ? d.state.images : []).map(im => im.id).filter(id => id && !keep.has(id));
+    removeDraft(); dropAssets(stray);
+    scheduleDraft();
+  }
+
+  function showConfirmClose() {
+    $("confirmClose").hidden = false; $("cancelBtn").hidden = true; $("saveBtn").hidden = true;
+    $("keepEditingBtn").focus();
+  }
+  function hideConfirmClose() {
+    $("confirmClose").hidden = true; $("cancelBtn").hidden = false; $("saveBtn").hidden = !canWrite;
+  }
+  function requestClose() {
+    if (canWrite && isDirty()) showConfirmClose(); else discardAndClose();
+  }
+  // Close without saving: drop the draft and anything uploaded in this session that the saved card doesn't hold.
+  function discardAndClose() {
+    const orphans = [...sessionUploads].filter(id => !baseImageIds.has(id));
+    for (const im of formImages) if (im.busy) im.cancelled = true;
+    if (!draftPending) removeDraft();
+    closeDialog();
+    dropAssets(orphans);
+  }
+  function closeDialog() {
+    clearTimeout(draftTimer); draftTimer = null;
+    for (const im of formImages) if (im.preview) { try { URL.revokeObjectURL(im.preview); } catch (e) {} }
+    closeLightbox(); hideConfirmClose();
+    formImages = []; sessionUploads = new Set(); draftPending = null;
+    if (dlg.open) dlg.close();
+  }
+  async function dropAssets(ids) {
+    if (!assets) return;
+    for (const id of new Set(ids)) {
+      if (!id) continue;
+      try { await assets.delete(id); } catch (e) {}
+    }
+  }
+
+  // ---------- images ----------
+  const IMG_TYPES = ["image/png", "image/jpeg", "image/gif", "image/webp"];
+  const IMG_MAX = 10, IMG_BYTES = 10 * 1024 * 1024;
+  for (const id of TEXT_IDS) $(id).addEventListener("focus", () => { lastTextId = id; });
+
+  // Labels count up and skip any number already attached or still mentioned in the text,
+  // so removing an image never makes an old [imgN] point at a different picture.
+  function mentionedLabels() {
+    const out = [];
+    for (const id of TEXT_IDS) for (const m of $(id).value.matchAll(/\[(img\d+)\]/gi)) out.push(m[1].toLowerCase());
+    return out;
+  }
+  function nextLabel() {
+    let max = 0;
+    for (const l of [...formImages.map(im => im.label), ...mentionedLabels()]) {
+      const n = parseInt(String(l).replace(/\D/g, ""), 10); if (n > max) max = n;
+    }
+    return "img" + (max + 1);
+  }
+
+  function renderImages() {
+    const editable = imgEditable();
+    $("imgAddBtn").hidden = !editable;
+    $("imgField").hidden = !editable && !formImages.length;
+    $("imgHint").textContent = editable
+      ? (formImages.length ? "Mention an image anywhere above as its tag, e.g. [" + formImages[0].label + "]. Insert puts the tag where you were typing." : "Add, paste or drop screenshots. Mention one anywhere above as [img1].")
+      : (canWrite ? "Images can be added by people who can edit this board." : "");
+    $("imgHint").hidden = !$("imgHint").textContent;
+    $("imgLabel").textContent = formImages.length ? `Images (${formImages.length})` : "Images";
+    $("imgGrid").replaceChildren(...formImages.map(im => {
+      const img = el("img", { src: blobSrc(im), alt: im.name || im.label, loading: "lazy" });
+      img.addEventListener("error", () => img.replaceWith(el("span", { class: "busy", text: "Not available" })), { once: true });
+      const thumb = el("button", { class: "img-thumb", type: "button", title: "View full size", "aria-label": `View ${im.label} full size`, onclick: () => openLightbox(im) },
+        img, im.busy ? el("span", { class: "busy", text: "Uploading…" }) : null);
+      const copyBtn = el("button", { class: "btn", type: "button", text: "Copy", title: "Copy the image to paste into an AI chat", disabled: im.busy || null });
+      copyBtn.addEventListener("click", () => copyImage(im, copyBtn));
+      return el("div", { class: "img-tile" }, thumb,
+        el("div", { class: "img-meta" },
+          el("span", { class: "img-tag", text: "[" + im.label + "]" }),
+          el("span", { class: "img-name", title: im.name || "", text: im.name || "image" }),
+          el("div", { class: "img-acts" },
+            editable ? el("button", { class: "btn", type: "button", text: "Insert", title: `Put [${im.label}] where you were typing`, disabled: im.busy || null, onclick: () => insertTag(im.label) }) : null,
+            copyBtn,
+            editable ? el("button", { class: "btn danger ghost", type: "button", text: "Remove", "aria-label": `Remove ${im.label}`, onclick: () => removeImage(im) }) : null)));
+    }));
+  }
+
+  function insertTag(label) {
+    const f = $(lastTextId) || $("fDesc");
+    const tag = `[${label}]`;
+    const start = f.selectionStart ?? f.value.length, end = f.selectionEnd ?? start;
+    const before = f.value.slice(0, start);
+    const pad = before && !/\s$/.test(before) ? " " : "";
+    f.focus();
+    f.setRangeText(pad + tag, start, end, "end");
+    f.dispatchEvent(new Event("input", { bubbles: true }));
+  }
+  function removeImage(im) {
+    im.cancelled = true;
+    formImages = formImages.filter(x => x !== im);
+    if (im.preview) { try { URL.revokeObjectURL(im.preview); } catch (e) {} }
+    renderImages(); scheduleDraft();
+    if (promptShown) generatePrompt(true);
+  }
+
+  async function addFiles(list) {
+    if (!imgEditable()) return;
+    const files = [...list].filter(f => f && f.type && f.type.startsWith("image/"));
+    if (!files.length) return;
+    for (const f of files) {
+      if (formImages.length >= IMG_MAX) { toast(`A card holds up to ${IMG_MAX} images.`); break; }
+      if (!IMG_TYPES.includes(f.type)) { toast("Use PNG, JPEG, GIF or WebP images."); continue; }
+      if (f.size > IMG_BYTES) { toast(`${f.name || "That image"} is over 10 MB.`); continue; }
+      const im = { id: null, label: nextLabel(), name: f.name && f.name !== "image.png" ? f.name : `screenshot-${new Date().toISOString().slice(0, 19).replace(/[:T]/g, "-")}.png`, type: f.type, busy: true, preview: URL.createObjectURL(f) };
+      formImages.push(im); renderImages();
+      uploadOne(im, f);
+    }
+  }
+  async function uploadOne(im, file) {
+    try {
+      const r = await assets.upload(file, { type: im.type });
+      if (im.cancelled) { dropAssets([r.id]); return; }
+      im.id = r.id; im.url = r.url; im.type = r.contentType || im.type; im.busy = false;
+      sessionUploads.add(r.id);
+      if (im.preview) { try { URL.revokeObjectURL(im.preview); } catch (e) {} delete im.preview; }
+      renderImages(); scheduleDraft();
+      if (promptShown) generatePrompt(true);
+    } catch (e) {
+      formImages = formImages.filter(x => x !== im);
+      if (im.preview) { try { URL.revokeObjectURL(im.preview); } catch (e2) {} }
+      renderImages();
+      const code = e && e.code;
+      toast(code === "too_large" ? "That image is too large."
+        : code === "unsupported_type" ? "That image type isn't supported. Use PNG, JPEG, GIF or WebP."
+        : code === "quota_or_state" ? "The board's image storage is full. Remove images from old cards first."
+        : code === "rate_limited" ? "Too many uploads at once. Try again in a moment."
+        : code === "not_granted" || code === "capability_disabled" ? "Images can't be uploaded here."
+        : "Couldn't upload the image. Try again.");
+    }
+  }
+  $("imgAddBtn").addEventListener("click", () => $("imgInput").click());
+  $("imgInput").addEventListener("change", e => { addFiles(e.target.files); e.target.value = ""; });
+  dlg.addEventListener("paste", e => {
+    if (!imgEditable() || !e.clipboardData) return;
+    const files = [...e.clipboardData.items].filter(i => i.kind === "file" && i.type.startsWith("image/")).map(i => i.getAsFile()).filter(Boolean);
+    if (!files.length) return;
+    e.preventDefault(); addFiles(files);
+  });
+  const drop = $("imgDrop");
+  for (const t of ["dragenter", "dragover"]) drop.addEventListener(t, e => {
+    if (!imgEditable() || !e.dataTransfer || ![...e.dataTransfer.types].includes("Files")) return;
+    e.preventDefault(); drop.classList.add("over");
+  });
+  drop.addEventListener("dragleave", () => drop.classList.remove("over"));
+  drop.addEventListener("drop", e => {
+    drop.classList.remove("over");
+    if (!imgEditable() || !e.dataTransfer) return;
+    e.preventDefault(); addFiles(e.dataTransfer.files);
+  });
+
+  // Copy an image as PNG, the type every chat box accepts when pasting.
+  async function toPng(blob) {
+    if (blob.type === "image/png") return blob;
+    const bmp = await createImageBitmap(blob);
+    const c = document.createElement("canvas"); c.width = bmp.width; c.height = bmp.height;
+    c.getContext("2d").drawImage(bmp, 0, 0);
+    return await new Promise((res, rej) => c.toBlob(b => (b ? res(b) : rej(new Error("png"))), "image/png"));
+  }
+  async function copyImage(im, btn) {
+    const png = fetch(blobSrc(im)).then(r => { if (!r.ok) throw new Error("fetch"); return r.blob(); }).then(toPng);
+    let ok = false;
+    try {
+      if (!navigator.clipboard || !window.ClipboardItem) throw new Error("clipboard");
+      await navigator.clipboard.write([new ClipboardItem({ "image/png": png })]);
+      ok = true;
+    } catch (e) { ok = false; }
+    if (ok) {
+      if (btn) { btn.textContent = "Copied"; setTimeout(() => { btn.textContent = "Copy"; }, 1600); }
+      toast(`Copied [${im.label}]. Paste it into your AI chat.`);
+    } else {
+      openLightbox(im, "Couldn't copy here. Right-click the image and choose Copy image.");
+    }
+  }
+
+  function openLightbox(im, hint) {
+    const lb = $("lightbox");
+    const copyBtn = el("button", { class: "btn", type: "button", text: "Copy image", disabled: im.busy || null });
+    copyBtn.addEventListener("click", e => { e.stopPropagation(); copyImage(im, copyBtn); });
+    lb.replaceChildren(
+      el("img", { src: blobSrc(im), alt: im.name || im.label }),
+      el("div", { class: "cap" },
+        el("span", { class: "img-tag", text: "[" + im.label + "]" }),
+        el("span", { text: im.name || "" }),
+        copyBtn,
+        el("button", { class: "btn", type: "button", text: "Close", onclick: closeLightbox })),
+      hint ? el("div", { class: "cap", role: "alert", text: hint }) : null);
+    lb.hidden = false;
+  }
+  function closeLightbox() { const lb = $("lightbox"); lb.hidden = true; lb.replaceChildren(); }
+  $("lightbox").addEventListener("click", e => { if (e.target === e.currentTarget) closeLightbox(); });
+
+  $("cancelBtn").addEventListener("click", requestClose);
+  $("discardBtn").addEventListener("click", discardAndClose);
+  $("keepEditingBtn").addEventListener("click", hideConfirmClose);
+  // Esc: close the image viewer first, then ask before throwing typing away.
+  dlg.addEventListener("cancel", e => {
+    e.preventDefault();
+    if (!$("lightbox").hidden) closeLightbox();
+    else if (!$("confirmClose").hidden) hideConfirmClose();
+    else requestClose();
+  });
   $("dlgForm").addEventListener("submit", async e => {
     e.preventDefault();
     if (!canWrite) return;
+    if (formImages.some(im => im.busy)) { $("dlgErr").textContent = "Wait for the images to finish uploading."; $("dlgErr").hidden = false; return; }
     const title = $("fTitle").value.trim();
     if (!title) { $("dlgErr").textContent = "Give the task a title."; $("dlgErr").hidden = false; return; }
     const patch = { title, asA: $("fAsA").value.trim(), description: $("fDesc").value.replace(/\s+$/, ""), soThat: $("fSoThat").value.replace(/\s+$/, ""),
       guardrails: $("fGuardrails").value.replace(/\s+$/, ""), doneIf: $("fDoneIf").value.replace(/\s+$/, ""), url: $("fUrl").value.trim(),
       status: $("fStatus").value, priority: $("fPrio").value || null };
+    const imgs = readyImages();
+    if (imgs.length || (editing.id && Array.isArray(tasks.get(editing.id)?.images))) patch.images = imgs;
+    // Images that were on the saved card and were removed in the form go once the save lands.
+    const removed = [...baseImageIds].filter(id => !imgs.some(im => im.id === id));
     let next, prev = null;
     if (editing.id) {
       prev = tasks.get(editing.id);
-      if (!prev) { dlg.close(); return; }
+      if (!prev) { discardAndClose(); return; }
       const TEXT = ["asA", "description", "soThat", "guardrails", "doneIf", "url"];
-      const changed = prev.title !== patch.title || TEXT.some(k => (prev[k] || "") !== patch[k]) || prev.status !== patch.status || (prev.priority || null) !== patch.priority;
-      if (!changed) { dlg.close(); return; }
+      const sameImages = JSON.stringify(imagesOf(prev)) === JSON.stringify(imgs);
+      const changed = prev.title !== patch.title || TEXT.some(k => (prev[k] || "") !== patch[k]) || prev.status !== patch.status || (prev.priority || null) !== patch.priority || !sameImages;
+      if (!changed) { discardAndClose(); return; }
       if (patch.status !== prev.status) patch.order = orderAt(patch.status, laneTasks(patch.status).length, prev.id);
       next = withChange(prev, patch);
     } else {
@@ -849,7 +1225,13 @@ dialog::backdrop { background: rgba(10, 16, 22, .45); }
     tasks.set(next.id, next); render();
     const ok = await save(next);
     $("saveBtn").disabled = false;
-    if (ok) { dlg.close(); toast(prev ? "Saved" : `Added ${refLabel(next)}`); }
+    if (ok) {
+      // Uploads from this dialog that didn't make it onto the card are no longer needed.
+      const orphans = [...sessionUploads].filter(id => !imgs.some(im => im.id === id));
+      if (!draftPending) removeDraft();
+      closeDialog(); toast(prev ? "Saved" : `Added ${refLabel(next)}`);
+      dropAssets([...removed, ...orphans]);
+    }
     else { if (prev) tasks.set(prev.id, prev); else tasks.delete(next.id); render(); }
   });
   $("addBtn").addEventListener("click", () => openDialog(null, "backlog"));
@@ -878,6 +1260,9 @@ dialog::backdrop { background: rgba(10, 16, 22, .45); }
       if (!drag || !drag.active) render();
     }, err => { clearLoad(); loaded = true; notice("The board stopped updating. Reload the page to reconnect."); render(); });
     db.doc("meta/handoff").onSnapshot(s => { meta = s.exists ? s.data() : null; renderSync(); }, () => {});
+    // Only people who can edit the board get the assets capability; everyone else still sees images.
+    try { assets = await cl.use("assets"); } catch (e) { assets = null; }
+    if (dlg.open) renderImages();
   }
   start();
   setInterval(() => { if (!drag && !dlg.open) render(); }, 60000);

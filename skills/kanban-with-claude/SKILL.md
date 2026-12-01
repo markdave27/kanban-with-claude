@@ -79,7 +79,7 @@ means the button keeps working without changes to the button.
 3. **Publish it.** Use the Artifact tool:
    - Run the `quickstart` call the Artifact tool requires for a new artifact first (intent "other", `design_systems: false`).
    - The template already follows the page contract, so don't redesign it.
-   - Publish the rendered file with `capabilities: {"db": {}, "user": {}}`, `icon: "kanban"`, and a one-sentence description.
+   - Publish the rendered file with `capabilities: {"db": {}, "user": {}, "assets": {}}`, `icon: "kanban"`, and a one-sentence description. `assets` stores the images people add to cards.
 4. **Seed it with real work only.** Collect tasks the session actually knows about:
    - open items from a handoff
    - TODOs the user mentioned
@@ -152,7 +152,10 @@ The template improves over time. When `assets/board.html` changes, bump its `tem
 To upgrade a board:
 1. Read it with `Artifact action:"read"` on its URL.
 2. Re-render it with that board's own title, subtitle and prefix (take them from the page you read).
-3. Publish to the same `url`, leaving out `capabilities` so the stored declaration carries over.
+3. Publish to the same `url`. Leave out `capabilities` so the stored declaration carries over,
+   except when the read shows the board lacks one the template needs. A board below v5 has no
+   `assets`, so pass the full set once: `{"db": {}, "user": {}, "assets": {}}`, restating any
+   `db` rules the read showed.
 4. Update `templateVersion` in the registry.
 
 Task data lives in the database, so it survives a republish untouched. If a change needs new
@@ -191,7 +194,15 @@ Keep the page's behaviour as it is unless the user asks for a change:
 - "Generate Prompt" (left of the dialog's buttons) merges the card into an AI prompt in a
   read-only box with a Copy button. It needs Title, As a, I want to, So that, The Guardrails and
   Done If, and names whichever are empty instead. URL is added when present. The prompt is not
-  saved to the database and updates as the fields change.
+  saved to the database and updates as the fields change. When the card has images, the prompt
+  lists them by tag with their asset ids.
+- The task dialog autosaves a draft to the viewer's browser as they type, for new and existing
+  cards. Reopening offers Restore or Discard draft. Cancel or Esc with unsaved changes asks
+  "Discard changes?" inside the page. Save works as it always did and clears the draft.
+- Cards hold up to 10 images (PNG, JPEG, GIF, WebP, 10 MB each), added by button, paste or drop.
+  Only people who can edit the board can add them. Each image gets a fixed tag (`[img1]`…) to
+  mention in any field, plus Insert, Copy (as PNG, for pasting into an AI chat) and Remove.
+  Removed or discarded images are deleted only after Save or Discard, never on load.
 
 ## Changelog
 
@@ -218,5 +229,11 @@ Keep the page's behaviour as it is unless the user asks for a change:
   - A "Generate Prompt" button on the left of the task dialog's button row turns the card into a structured prompt for any AI tool: task, user story, link, guardrails, a Done If checklist and how to work.
   - The prompt appears in a read-only box with a Copy button. If a needed field is empty, the dialog says which ones and highlights them.
   - Nothing new is stored. No data migration is needed.
+- v5 (2026-12-01): Drafts and images. Template version 5.
+  - The task dialog autosaves a draft in the browser, and closing with unsaved changes asks first.
+  - Cards take multiple images, mentioned as `[img1]` in any field and listed in Generate Prompt.
+    Each image has a Copy button for pasting into an AI chat.
+  - Boards need the `assets` capability, so upgrading from v4 passes capabilities once.
+    New optional field `images`; no migration needed.
 - Plugin 1.0.0 (2026-12-01): Deliberate releases. Skill-only change; the template is unchanged.
   - `plugin.json` now has a `version`. Users get an update only when it is bumped, not on every push.

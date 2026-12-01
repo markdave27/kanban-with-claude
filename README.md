@@ -34,6 +34,15 @@ finished) and URL. Only the title is required.
 tool. It needs Title, As a, I want to, So that, The Guardrails and Done If, and tells you which
 ones are still empty. Copy puts the prompt on your clipboard.
 
+**Images.** Add screenshots to a card with Add images, by pasting, or by dropping them in. Each
+image gets a tag like `[img1]` that you can mention in any field, and the generated prompt lists
+the images by tag. Each image's Copy button puts it on your clipboard so you can paste it into an AI chat
+next to the prompt. Claude Code can fetch the images from the board itself.
+
+**Nothing typed is lost.** The task window saves a draft in your browser as you type. If it
+closes by accident, reopen the card (or New task) and choose Restore. Cancel or Esc asks before
+throwing away unsaved changes.
+
 ## Works best with Nate Herk's session handoff
 
 The board gets synced at the end of each session. That fits well with the session handoff in
