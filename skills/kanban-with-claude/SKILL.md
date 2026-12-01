@@ -237,3 +237,4 @@ Keep the page's behaviour as it is unless the user asks for a change:
     New optional field `images`; no migration needed.
 - Plugin 1.0.0 (2026-12-01): Deliberate releases. Skill-only change; the template is unchanged.
   - `plugin.json` now has a `version`. Users get an update only when it is bumped, not on every push.
+- Plugin 1.1.0 (2026-12-01): First versioned release. Ships template v5 (drafts and images).
